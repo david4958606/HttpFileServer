@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <iostream>
+#include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace httpfileserver {
 
@@ -123,16 +126,65 @@ void RequestRouter::serveFile(const httplib::Request& req,
                               httplib::Response& res,
                               const std::string& path) {
     (void)req;
-    auto content = file_handler_->readFile(path);
-    if (!content) {
+    
+    auto info = file_handler_->getInfo(path);
+    if (!info || info->is_directory) {
         res.status = 500;
         res.set_content("Failed to read file", "text/plain");
         return;
     }
 
-    res.status = 200;
-    res.set_content(*content, getMimeType(path));
-    std::cout << "✓ Downloaded: " << path << " (" << content->size() << " bytes)" << std::endl;
+    const uintmax_t file_size = info->size;
+    const std::filesystem::path full_path = file_handler_->getFullPath(path);
+    const std::string mime_type = getMimeType(path);
+    
+    res.set_header("Accept-Ranges", "bytes");
+    
+    auto file_ptr = std::make_shared<std::ifstream>(full_path, std::ios::binary);
+    if (!file_ptr->is_open()) {
+        res.status = 500;
+        res.set_content("Failed to open file", "text/plain");
+        return;
+    }
+    
+    res.set_content_provider(
+        file_size,
+        mime_type,
+        [file_ptr](size_t offset, size_t length, httplib::DataSink& sink) -> bool {
+            constexpr size_t CHUNK_SIZE = 256 * 1024;
+            
+            file_ptr->clear();
+            file_ptr->seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+            if (!*file_ptr) {
+                return false;
+            }
+            
+            size_t remaining = length;
+            std::vector<char> buffer(CHUNK_SIZE);
+            
+            while (remaining > 0) {
+                const size_t to_read = std::min(remaining, buffer.size());
+                file_ptr->read(buffer.data(), static_cast<std::streamsize>(to_read));
+                const size_t bytes_read = static_cast<size_t>(file_ptr->gcount());
+                
+                if (bytes_read == 0) {
+                    return false;
+                }
+                
+                if (!sink.write(buffer.data(), bytes_read)) {
+                    return false;
+                }
+                
+                remaining -= bytes_read;
+            }
+            
+            return true;
+        },
+        [file_ptr](bool) {
+        }
+    );
+    
+    std::cout << "✓ Downloaded: " << path << " (" << file_size << " bytes)" << std::endl;
 }
 
 void RequestRouter::handleUpload(const httplib::Request& req,
