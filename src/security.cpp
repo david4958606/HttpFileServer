@@ -1,7 +1,5 @@
 #include "httpfileserver/security.hpp"
-#include <algorithm>
 #include <cctype>
-#include <stdexcept>
 
 namespace httpfileserver::security {
 
@@ -15,9 +13,10 @@ std::string sanitizePath(std::string_view path_str) {
 
     for (size_t i = 0; i < path_str.length(); ++i) {
         char c = path_str[i];
+        unsigned char uc = static_cast<unsigned char>(c);
 
         // Reject null bytes and other control characters
-        if (c < 0x20 && c != '\t') {
+        if (uc < 0x20 && uc != '\t') {
             continue;
         }
 
@@ -32,8 +31,9 @@ std::string sanitizePath(std::string_view path_str) {
                 int value = (std::isdigit(hex1) ? (hex1 - '0') : (std::tolower(hex1) - 'a' + 10)) * 16 +
                             (std::isdigit(hex2) ? (hex2 - '0') : (std::tolower(hex2) - 'a' + 10));
 
-                // Only decode if it's a printable character (avoid control chars)
-                if (value >= 0x20 && value < 0x7F) {
+                // Decode all bytes except control characters (for UTF-8 support)
+                // Allow bytes >= 0x20 (space) to support UTF-8 multi-byte sequences
+                if (value >= 0x20) {
                     result += static_cast<char>(value);
                     i += 2;
                     continue;
