@@ -132,6 +132,7 @@ void RequestRouter::serveFile(const httplib::Request& req,
 
     res.status = 200;
     res.set_content(*content, getMimeType(path));
+    std::cout << "✓ Downloaded: " << path << " (" << content->size() << " bytes)" << std::endl;
 }
 
 void RequestRouter::handleUpload(const httplib::Request& req,
